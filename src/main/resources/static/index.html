@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Öğrenci Kayıt Sistemi</title>
+    <style>
+        body { font-family: Segoe UI, Arial, sans-serif; margin: 0; background: #f4f6f9; color: #222; }
+        header { background: #2e7d32; color: #fff; padding: 16px 24px; }
+        header h1 { margin: 0; font-size: 22px; }
+        main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
+        .kart { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px;
+                box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+        .kart h2 { margin-top: 0; font-size: 18px; }
+        form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+        input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+        button { padding: 8px 14px; border: 0; border-radius: 4px; cursor: pointer; font-size: 14px; }
+        .birincil { background: #2e7d32; color: #fff; }
+        .ikincil { background: #e0e0e0; }
+        .tehlike { background: #c62828; color: #fff; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+        th { background: #fafafa; }
+        .arac { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+        #mesaj { padding: 10px; border-radius: 4px; margin-bottom: 16px; display: none; }
+        #mesaj.basarili { display: block; background: #e8f5e9; color: #1b5e20; }
+        #mesaj.hata { display: block; background: #ffebee; color: #b71c1c; }
+    </style>
+</head>
+<body>
+<header><h1>Öğrenci Kayıt Sistemi — Spring Boot + H2</h1></header>
+<main>
+    <div id="mesaj"></div>
+
+    <section class="kart">
+        <h2 id="formBaslik">Yeni Öğrenci Ekle</h2>
+        <form id="ogrenciForm">
+            <input type="hidden" id="id">
+            <input id="numara" placeholder="Öğrenci No *" required>
+            <input id="ad" placeholder="Ad *" required>
+            <input id="soyad" placeholder="Soyad *" required>
+            <input id="bolum" placeholder="Bölüm">
+            <input id="ortalama" type="number" step="0.01" min="0" max="4" placeholder="Ortalama (0-4)">
+            <button type="submit" class="birincil" id="kaydetBtn">Kaydet</button>
+            <button type="button" class="ikincil" id="iptalBtn" style="display:none">İptal</button>
+        </form>
+    </section>
+
+    <section class="kart">
+        <h2>Kayıtlı Öğrenciler</h2>
+        <div class="arac">
+            <input id="aramaKutusu" placeholder="Ad veya soyad ile ara...">
+            <button class="ikincil" id="araBtn">Ara</button>
+            <button class="ikincil" id="yenileBtn">Tümünü Göster</button>
+            <button class="birincil" id="csvBtn">CSV Dosyasına Aktar</button>
+        </div>
+        <table>
+            <thead>
+            <tr><th>ID</th><th>No</th><th>Ad</th><th>Soyad</th><th>Bölüm</th><th>Ort.</th><th>İşlem</th></tr>
+            </thead>
+            <tbody id="tablo"></tbody>
+        </table>
+    </section>
+</main>
+
+<script>
+    const API = '/api/ogrenciler';
+    const $ = id => document.getElementById(id);
+
+    function mesajGoster(metin, tur) {
+        const m = $('mesaj');
+        m.textContent = metin;
+        m.className = tur;
+        setTimeout(() => { m.className = ''; }, 4000);
+    }
+
+    // Sunucudan gelen hata JSON'unu okunabilir metne çevirir
+    async function hataMetni(cevap) {
+        try {
+            const j = await cevap.json();
+            const alanlar = j.alanlar ? ' — ' + Object.values(j.alanlar).join(', ') : '';
+            return (j.mesaj || 'Hata') + alanlar;
+        } catch { return 'Hata: HTTP ' + cevap.status; }
+    }
+
+    function hucre(deger) {
+        const td = document.createElement('td');
+        td.textContent = deger ?? '';
+        return td;
+    }
+
+    async function listele(ara = '') {
+        const url = ara ? `${API}?ara=${encodeURIComponent(ara)}` : API;
+        const cevap = await fetch(url);
+        const liste = await cevap.json();
+        const tbody = $('tablo');
+        tbody.innerHTML = '';
+        liste.forEach(o => {
+            const tr = document.createElement('tr');
+            [o.id, o.numara, o.ad, o.soyad, o.bolum, o.ortalama].forEach(d => tr.appendChild(hucre(d)));
+            const islem = document.createElement('td');
+            const duzenle = document.createElement('button');
+            duzenle.textContent = 'Düzenle';
+            duzenle.className = 'ikincil';
+            duzenle.onclick = () => duzenlemeyeAl(o);
+            const sil = document.createElement('button');
+            sil.textContent = 'Sil';
+            sil.className = 'tehlike';
+            sil.style.marginLeft = '4px';
+            sil.onclick = () => silOgrenci(o.id);
+            islem.append(duzenle, sil);
+            tr.appendChild(islem);
+            tbody.appendChild(tr);
+        });
+    }
+
+    function duzenlemeyeAl(o) {
+        $('id').value = o.id;
+        $('numara').value = o.numara;
+        $('ad').value = o.ad;
+        $('soyad').value = o.soyad;
+        $('bolum').value = o.bolum ?? '';
+        $('ortalama').value = o.ortalama ?? '';
+        $('formBaslik').textContent = 'Öğrenciyi Güncelle (ID: ' + o.id + ')';
+        $('iptalBtn').style.display = '';
+    }
+
+    function formuTemizle() {
+        $('ogrenciForm').reset();
+        $('id').value = '';
+        $('formBaslik').textContent = 'Yeni Öğrenci Ekle';
+        $('iptalBtn').style.display = 'none';
+    }
+
+    $('ogrenciForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const id = $('id').value;
+        const veri = {
+            numara: $('numara').value.trim(),
+            ad: $('ad').value.trim(),
+            soyad: $('soyad').value.trim(),
+            bolum: $('bolum').value.trim(),
+            ortalama: $('ortalama').value === '' ? null : Number($('ortalama').value)
+        };
+        const cevap = await fetch(id ? `${API}/${id}` : API, {
+            method: id ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(veri)
+        });
+        if (cevap.ok) {
+            mesajGoster(id ? 'Öğrenci güncellendi.' : 'Öğrenci eklendi.', 'basarili');
+            formuTemizle();
+            listele();
+        } else {
+            mesajGoster(await hataMetni(cevap), 'hata');
+        }
+    });
+
+    async function silOgrenci(id) {
+        if (!confirm('Bu öğrenci silinsin mi?')) return;
+        const cevap = await fetch(`${API}/${id}`, { method: 'DELETE' });
+        if (cevap.ok) { mesajGoster('Öğrenci silindi.', 'basarili'); listele(); }
+        else { mesajGoster(await hataMetni(cevap), 'hata'); }
+    }
+
+    $('iptalBtn').onclick = formuTemizle;
+    $('araBtn').onclick = () => listele($('aramaKutusu').value.trim());
+    $('yenileBtn').onclick = () => { $('aramaKutusu').value = ''; listele(); };
+    $('csvBtn').onclick = async () => {
+        const cevap = await fetch(`${API}/disa-aktar`, { method: 'POST' });
+        const j = await cevap.json();
+        mesajGoster(cevap.ok ? `${j.mesaj}: ${j.dosya}` : j.mesaj, cevap.ok ? 'basarili' : 'hata');
+    };
+
+    listele();
+</script>
+</body>
+</html>
